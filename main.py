@@ -32,37 +32,38 @@ MIN_CHARS = 1
 MAX_CHARS = 140
 
 
-def fail(message: str) -> int:
-    """Print a failure to stderr and return the failing exit code."""
+def die(message: str) -> int:
+    """Report a problem on stderr and return the failing exit code."""
     print(f"error: {message}", file=sys.stderr)
     return 1
 
 
-def check_line(text: str) -> str | None:
-    """Return a problem with the line, or None when it is acceptable."""
+def problems(text: str) -> list[str]:
+    """List every way the line breaks the bounty's gate, if any."""
+    found: list[str] = []
     if "\n" in text or "\r" in text:
-        return "entry must be a single line"
-    if any(ord(ch) < 0x20 and ch not in ("\t",) for ch in text):
-        return "entry holds a control character"
+        found.append("entry must be a single line")
+    if any(ord(ch) < 0x20 and ch != "\t" for ch in text):
+        found.append("entry holds a control character")
     if not MIN_CHARS <= len(text) <= MAX_CHARS:
-        return (
+        found.append(
             f"entry is {len(text)} characters, "
             f"must be {MIN_CHARS}-{MAX_CHARS}"
         )
     if not text.strip():
-        return "entry must not be only whitespace"
+        found.append("entry must not be only whitespace")
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
-        return "entry is not valid UTF-8"
-    return None
+        found.append("entry is not valid UTF-8")
+    return found
 
 
 def run() -> int:
-    """Write the line to entry.txt and verify it, byte for byte."""
-    problem = check_line(LINE)
-    if problem is not None:
-        return fail(problem)
+    """Write the line to entry.txt, then read it back and check it."""
+    bad = problems(LINE)
+    if bad:
+        return die("; ".join(bad))
 
     out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output")
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -72,16 +73,13 @@ def run() -> int:
 
     back = dest.read_bytes()
     if back != payload:
-        return fail("entry.txt differs from the line after writing")
-    if back.decode("utf-8") != LINE:
-        return fail("entry.txt decodes to something other than the line")
-    if len(back.decode("utf-8")) != len(LINE):
-        return fail("entry.txt length differs from the line")
+        return die("entry.txt differs from the line after writing")
+    decoded = back.decode("utf-8")
+    if decoded != LINE or len(decoded) != len(LINE):
+        return die("entry.txt does not match the line after writing")
 
-    print(
-        f"wrote {dest} ({len(LINE)} chars, one line, "
-        f"sha256 {hashlib.sha256(back).hexdigest()})"
-    )
+    digest = hashlib.sha256(back).hexdigest()
+    print(f"wrote {dest} ({len(LINE)} chars, one line, sha256 {digest})")
     return 0
 
 
